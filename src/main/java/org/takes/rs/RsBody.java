@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -247,6 +246,12 @@ interface RsBody extends Input {
         private final RsBody body;
 
         /**
+         * The first failure of copying the body content to the temporary
+         * file, or {@code null} if the copy has not failed yet.
+         */
+        private IOException failure;
+
+        /**
          * Constructs a {@code TempFile} with the specified {@link RsBody}.
          *
          * @param content The content of the body to store into a temporary file
@@ -291,14 +296,19 @@ interface RsBody extends Input {
         private File file() throws IOException {
             final File file = this.tmp.value();
             synchronized (file) {
+                if (this.failure != null) {
+                    throw this.failure;
+                }
                 if (!file.exists()) {
-                    file.deleteOnExit();
                     try (InputStream content = this.body.stream()) {
                         Files.copy(
                             content,
-                            Paths.get(file.getAbsolutePath()),
+                            file.toPath(),
                             StandardCopyOption.REPLACE_EXISTING
                         );
+                    } catch (final IOException err) {
+                        this.failure = err;
+                        throw err;
                     }
                 }
                 return file;
